@@ -20,6 +20,7 @@ Ordered by the usual AD triage: know the target → path → creds → control �
 - Principals with DCSync rights (GetChanges + GetChangesAll, or GenericAll / AllExtendedRights on the domain)
 - Kerberoastable, AS-REP roastable, and WriteSPN (targeted kerberoast) accounts
 - Dangerous ACLs over Tier Zero, Shadow Credentials (AddKeyCredentialLink), ForceChangePassword, WriteDacl/Owns, AddMember
+- GenericAll over computers (host takeover) and over custom groups (self-add) — the pivot that empty-member groups create
 - Unconstrained / constrained (AllowedToDelegate) / RBCD (AllowedToAct) delegation
 - AdminTo, PSRemote, RDP, DCOM, LAPS/GMSA read, and active sessions
 - Domain-policy deviations from a hardened baseline (no lockout, short/ no-complexity passwords, MAQ)
@@ -27,6 +28,10 @@ Ordered by the usual AD triage: know the target → path → creds → control �
 - ESC1 enrolment rights, empty/never-expiring passwords, SID history
 
 Filters: free-text search, include inherited ACEs, include built-in well-known groups. Every category has a **Mute** button — the lab will always have *expected* differences (deliberately bad ACLs, Backup Admins), so mute those and keep only the genuinely abused findings: that is what makes it actionable. Clear the muted set to re-see everything.
+
+## Collection health warnings
+
+After loading, a thin collection is called out: no local-group/LocalAdmin data, no sessions, or no ADCS/CA objects. Those findings stay empty until you re-collect with `-c All` and the CA data — the page will not silently pretend they're clean. ADCS is gated: the ESC1 check only appears when cert-template / CA nodes were actually collected (and is labelled a coarse candidate match).
 
 ## Limits (read this)
 

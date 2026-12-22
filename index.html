@@ -204,7 +204,13 @@
         for (const x of o.HasSIDHistory || []) edges.push({ s: self, t: x.ObjectIdentifier, r: "HasSIDHistory", inherited: false });
       }
 
-      setStatus(`Loaded ${nodes.size} objects and ${edges.length} relationships.`, "ok");
+      const warns = [];
+      const computers = [...nodes.values()].filter((n) => n.type === "computer");
+      if (computers.length && !computers.some((c) => (c.raw?.LocalGroups || []).length)) warns.push("no local-group / LocalAdmin data");
+      if (computers.length && !computers.some((c) => (c.raw?.Sessions?.Results || []).length)) warns.push("no active sessions");
+      if (![...nodes.values()].some((n) => ["certtemplate", "enterpriseca"].includes(n.type))) warns.push("no ADCS/CA objects");
+      const w = warns.length ? ` ⚠ thin collection: ${warns.join(", ")} — some findings will be empty. Re-collect with -c All.` : "";
+      setStatus(`Loaded ${nodes.size} objects and ${edges.length} relationships.${w}`, warns.length ? "error" : "ok");
       $("toolbar").style.display = "flex";
       $("search").value = "";
       buildFindings();
@@ -345,6 +351,13 @@
       push({ id: "constrained", cat: "Constrained delegation (AllowedToDelegate)", severity: "high", desc: "msDS-AllowedToDelegateTo — S4U2self/S4U2proxy to impersonate any user to that service (sname swap → host).", rows: edgeRows(rel("AllowedToDelegate")) });
       push({ id: "rbcd", cat: "RBCD (AllowedToAct)", severity: "high", desc: "msDS-AllowedToActOnBehalfOfOtherIdentity — add a machine account you control (Powermad) and S4U to impersonate.", rows: edgeRows(rel("AllowedToAct")) });
 
+      // Full-control takeovers (GenericAll) grouped by the kind of target
+      const gaEdges = edges.filter((e) => e.r === "GenericAll" && !isWellKnown(e.s || ""));
+      const gaComputers = gaEdges.filter((e) => type(e.t) === "computer");
+      push({ id: "takeover", cat: "GenericAll over computers (host takeover)", severity: "high", desc: "Full control of a computer object — reset its password or write msDS-KeyCredentialLink (Shadow Credentials) to impersonate the machine, then dump/relay.", rows: gaComputers.map((e) => ({ src: e.s, rel: "GenericAll", dst: e.t })) });
+      const gaGroups = gaEdges.filter((e) => type(e.t) === "group" && !isWellKnown(e.t));
+      push({ id: "gagroups", cat: "GenericAll over groups (self-add)", severity: "high", desc: "Full control of a group — add yourself / a controlled principal and inherit its privileges on next token refresh.", rows: gaGroups.map((e) => ({ src: e.s, rel: "GenericAll", dst: e.t })) });
+
       // 7. Lateral movement
       for (const [r, cat] of [["AdminTo", "Local admin (AdminTo)"], ["CanPSRemote", "Can PSRemote"], ["CanRDP", "Can RDP"], ["ExecuteDCOM", "Can ExecuteDCOM"]]) {
         push({ id: r.toLowerCase(), cat, severity: "med", desc: `Principals with ${r} to computers — lateral movement surface.`, rows: edgeRows(rel(r, (e) => type(e.t) === "computer")) });
@@ -356,9 +369,16 @@
         push({ id: r.toLowerCase(), cat, severity: "high", desc: `${cat} — read the managed local/service password directly from LDAP.`, rows: edgeRows(rel(r)) });
       }
 
-      // 8. ADCS
-      const esc1 = edges.filter((e) => e.r === "Enroll" && type(e.t) === "certtemplate" && (p(e.t).enrolleesuppliessubject || p(e.t).nosecurityextension));
-      push({ id: "adcs", cat: "ADCS ESC1 enrolment rights", severity: "high", desc: "Enroll on a template that lets you specify the subject / has no security extension — request a cert as any principal (certipy req).", rows: esc1.map((e) => ({ src: e.s, rel: "Enroll", dst: e.t })) });
+      // 8. ADCS (only meaningful if CA / cert-template nodes were collected)
+      const hasAdcs = [...nodes.values()].some((n) => ["certtemplate", "enterpriseca", "rootca", "aiaca", "ntauthstore", "issuancepolicy"].includes(n.type));
+      if (hasAdcs) {
+        const escCandidates = edges.filter((e) => e.r === "Enroll" && type(e.t) === "certtemplate" && (p(e.t).enrolleesuppliessubject || p(e.t).nosecurityextension));
+        push({ id: "adcs", cat: "ADCS ESC1 candidates (enrollee-supplies-subject / no security ext)", severity: "high", desc: "Enroll rights on a template whose flags match ESC1. Coarse: confirm the template is published to an NT-auth-trusted CA before relying on it (certipy find).", rows: escCandidates.map((e) => ({ src: e.s, rel: "Enroll", dst: e.t })) });
+        const manageCa = edges.filter((e) => ["ManageCA", "ManageCertificates"].includes(e.r));
+        if (manageCa.length) push({ id: "manageca", cat: "CA administration (ManageCA / ManageCertificates)", severity: "high", desc: "Control of the CA — publish templates, approve requests, toggle ESC6/11/16, possibly RCE (ESC7).", rows: edgeRows(manageCa) });
+      } else {
+        push({ id: "adcsNone", cat: "ADCS — not collected", severity: "info", desc: "No cert-template / CA objects in this collection, so ADCS escalation (ESC1-16) cannot be assessed here. Re-collect with the CA data or run certipy find.", rows: [] });
+      }
 
       // 9. Weak posture
       push({ id: "nopw", cat: "Accounts with empty password", severity: "med", desc: "Enabled accounts flagged PASSWD_NOTREQD.", rows: users.filter((u) => p(u.id).enabled && p(u.id).passwordnotreqd).map((u) => ({ src: u.id, rel: "password not required", dst: "" })) });
@@ -421,7 +441,7 @@
           if (!term) return true;
           return name(r.src).toLowerCase().includes(term) || (r.dst && name(r.dst).toLowerCase().includes(term)) || f.cat.toLowerCase().includes(term);
         });
-        return rows.length > 0;
+        return rows.length > 0 || f.id === "adcsNone";
       });
 
       if (!visible.length) { $("output").innerHTML = '<div class="empty-hint">' + (muted.size ? 'All matching findings are muted below.' : 'No findings matched.') + '</div>' + mutedHtml(); return; }
