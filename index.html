@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AD Findings Viewer</title>
+  <style>
+    :root {
+      --bg: #0b1020; --panel: #121a2b; --panel-2: #182236; --text: #eaf0ff; --muted: #9fb0cf;
+      --accent: #6ea8fe; --accent-2: #8bd3ff; --danger: #ff6b6b; --warn: #ffb454; --ok: #7ee787;
+      --border: #2a3a59; --code: #08111f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: linear-gradient(180deg, #0a0f1d 0%, #0d1423 100%); color: var(--text); min-height: 100vh;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 32px 20px 56px; }
+    h1, h2, h3 { margin-top: 0; }
+    .hero h1 { font-size: clamp(1.8rem, 3vw, 2.8rem); margin-bottom: 8px; }
+    .hero p { color: var(--muted); max-width: 860px; line-height: 1.6; margin: 0 0 10px; }
+    .panel {
+      background: rgba(18, 26, 43, 0.96); border: 1px solid var(--border); border-radius: 16px; padding: 20px;
+      box-shadow: 0 16px 40px rgba(0,0,0,.2); margin-bottom: 18px;
+    }
+    .drop {
+      border: 2px dashed var(--border); border-radius: 14px; padding: 34px 20px; text-align: center;
+      color: var(--muted); cursor: pointer; transition: border-color .15s ease, background .15s ease;
+    }
+    .drop.over { border-color: var(--accent); background: rgba(110,168,254,.08); }
+    .drop strong { color: var(--text); }
+    button {
+      border: 0; border-radius: 10px; padding: 9px 13px; font-weight: 800; cursor: pointer;
+      background: #24324e; color: var(--text); border: 1px solid var(--border);
+    }
+    .secondary { background: #24324e; color: var(--text); border: 1px solid var(--border); }
+    .danger-btn { background: #3a2029; color: #ffd6d6; border: 1px solid #66323f; }
+    .status { display: none; margin-top: 14px; padding: 10px 12px; border-radius: 10px; font-size: 0.9rem; }
+    .status.error-box { display: block; background: rgba(255,107,107,.08); border: 1px solid rgba(255,107,107,.35); color: #ffd1d1; }
+    .status.ok-box { display: block; background: rgba(126,231,135,.08); border: 1px solid rgba(126,231,135,.35); color: #d4ffd8; }
+    .empty-hint { color: var(--muted); line-height: 1.6; }
+    .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 18px; }
+    .stat { background: #10192a; border: 1px solid var(--border); border-radius: 12px; padding: 12px; text-align: center; }
+    .stat .n { font-size: 1.5rem; font-weight: 800; color: var(--accent-2); }
+    .stat .l { font-size: 0.74rem; color: var(--muted); }
+    .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+    .toolbar input[type=search] {
+      flex: 1; min-width: 200px; background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+      border-radius: 10px; padding: 10px 12px;
+    }
+    .toolbar label { color: var(--muted); display: flex; gap: 6px; align-items: center; font-size: 0.85rem; cursor: pointer; }
+    .toolbar input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+    .finding { border: 1px solid var(--border); border-radius: 12px; margin-bottom: 14px; overflow: hidden; background: #10192a; }
+    .finding.high { border-color: rgba(255,107,107,.5); }
+    .finding.med { border-color: rgba(255,180,84,.5); }
+    .fhead { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: #17233a; border-bottom: 1px solid var(--border); gap: 10px; }
+    .fcat { font-weight: 800; display: flex; gap: 8px; align-items: center; }
+    .sev { font-size: 0.65rem; font-weight: 800; padding: 3px 7px; border-radius: 999px; text-transform: uppercase; }
+    .sev.high { background: rgba(255,107,107,.15); color: #ffb3b3; border: 1px solid rgba(255,107,107,.4); }
+    .sev.med { background: rgba(255,180,84,.15); color: #ffd6a1; border: 1px solid rgba(255,180,84,.4); }
+    .sev.info { background: rgba(139,211,255,.12); color: #bfeaff; border: 1px solid rgba(139,211,255,.35); }
+    .count { color: var(--muted); font-size: 0.8rem; }
+    .fbody { padding: 10px 14px 14px; }
+    .desc { color: var(--muted); font-size: 0.85rem; margin: 0 0 10px; line-height: 1.5; }
+    .row { padding: 6px 0; border-top: 1px solid rgba(255,255,255,.05); font-size: 0.9rem; }
+    .row .src { color: var(--text); font-weight: 700; }
+    .row .rel { color: var(--accent-2); }
+    .row .dst { color: var(--text); }
+    .path { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-left: 4px; }
+    .path .node { background: #182236; border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; font-size: 0.82rem; }
+    .path .arrow { color: var(--muted); }
+    .tag { font-size: 0.66rem; color: var(--muted); }
+    .muted { color: var(--muted); }
+    a { color: var(--accent-2); }
+    @media (max-width: 720px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="hero">
+      <h1>AD Findings Viewer</h1>
+      <p>
+        Drop a RustHound-CE / SharpHound collection (<code>*.json</code> files, or the unzipped folder) to surface attack-path
+        findings — DCSync, kerberoasting, delegation, ADCS, Tier Zero paths and more — without opening BloodHound. Everything
+        runs in your browser; nothing is uploaded.
+      </p>
+    </section>
+
+    <div class="panel">
+      <div id="drop" class="drop" tabindex="0" role="button">
+        <p><strong>Drop files here</strong> or click to choose</p>
+        <p class="muted">Accepts BloodHound-CE v6 JSON (one file per type). Unzip your archive first.</p>
+        <input id="fileInput" type="file" accept=".json,application/json" multiple hidden />
+      </div>
+      <div class="toolbar" id="toolbar" style="display:none">
+        <input id="search" type="search" placeholder="Filter findings by name…" />
+        <label><input type="checkbox" id="inclInherited" /> include inherited ACEs</label>
+        <label><input type="checkbox" id="inclWellKnown" /> include built-in groups</label>
+        <button class="danger-btn" id="clearBtn">Clear</button>
+      </div>
+      <div id="status" class="status"></div>
+    </div>
+
+    <div id="output" class="empty-hint">No data loaded yet.</div>
+
+    <p class="empty-hint" style="margin-top:18px;font-size:0.82rem">
+      Checks a subset of BloodHound findings: DCSync, kerberoast/AS-REP, dangerous ACLs, delegation, ADCS, lateral movement,
+      and shortest paths to Tier Zero. It is not BloodHound — no ADCS post-processing beyond template flags, no Azure, and
+      Tier Zero uses a default tag set (well-known groups) unless the collection already flags <code>highvalue</code>.
+      Treat results as triage, verify manually. <code>Enroll</code> rights, sessions and LAPS only appear if collected.
+    </p>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    let nodes = new Map();
+    let edges = [];
+    let findings = [];
+
+    const RID = {
+      domainAdmins: "-512", domainUsers: "-513", domainComputers: "-515",
+      domainControllers: "-516", enterpriseAdmins: "-519", administrators: "-544",
+      krbtgt: "-502", schemaAdmins: "-518", enterpriseKeyAdmins: "-527", keyAdmins: "-526"
+    };
+    const WELL_KNOWN = [RID.domainUsers, RID.domainComputers, "-501", "-514", "-515", "-545"];
+    const isWellKnown = (id) => WELL_KNOWN.some((s) => id.endsWith(s));
+
+    const TYPE_BY_PLURAL = {
+      users: "user", groups: "group", computers: "computer", domains: "domain",
+      ous: "ou", gpos: "gpo", containers: "container", certtemplates: "certtemplate",
+      enterprisecas: "enterpriseca", rootcas: "rootca", aiacas: "aiaca",
+      issuancepolicies: "issuancepolicy", ntauthstores: "ntauthstore",
+      sites: "site", siteservers: "siteserver", sitesubnets: "sitesubnet"
+    };
+
+    const ACE_RIGHT = {
+      GenericAll: "GenericAll", GenericWrite: "GenericWrite", WriteOwner: "WriteOwner",
+      WriteDacl: "WriteDacl", Owns: "Owns", AllExtendedRights: "AllExtendedRights",
+      AddKeyCredentialLink: "AddKeyCredentialLink", GetChanges: "GetChanges",
+      GetChangesAll: "GetChangesAll", GetChangesInFilteredSet: "GetChangesInFilteredSet",
+      ForceChangePassword: "ForceChangePassword", AddMember: "AddMember", WriteSPN: "WriteSPN",
+      AddSelf: "AddSelf", DCSync: "DCSync", ReadLAPSPassword: "ReadLAPSPassword",
+      ReadGMSAPassword: "ReadGMSAPassword", ExecuteDCOM: "ExecuteDCOM", CanRDP: "CanRDP",
+      CanPSRemote: "CanPSRemote", Enroll: "Enroll", AddAllowedToAct: "AddAllowedToAct"
+    };
+
+    function setStatus(msg, kind) {
+      const s = $("status");
+      if (!msg) { s.className = "status"; s.textContent = ""; return; }
+      s.className = "status " + (kind === "error" ? "error-box" : "ok-box");
+      s.textContent = msg;
+    }
+
+    function reset() {
+      nodes = new Map();
+      edges = [];
+      findings = [];
+      $("toolbar").style.display = "none";
+      $("output").innerHTML = '<div class="empty-hint">No data loaded yet.</div>';
+      setStatus("");
+    }
+
+    async function handleFiles(fileList) {
+      const files = [...fileList].filter((f) => f.name.endsWith(".json"));
+      if (!files.length) { setStatus("No .json files found — point at the unzipped collection folder.", "error"); return; }
+
+      const loaded = [];
+      for (const f of files) {
+        try {
+          const doc = JSON.parse(await f.text());
+          const plural = (f.name.match(/_([a-z]+)\.json$/i) || [])[1];
+          const type = TYPE_BY_PLURAL[(plural || "").toLowerCase()] || (plural || "object");
+          const arr = Array.isArray(doc) ? doc : (doc.data || (doc.data !== undefined ? [doc.data] : []));
+          for (const o of arr || []) loaded.push({ o, type });
+        } catch (e) { /* skip unparseable */ }
+      }
+      if (!loaded.length) { setStatus("Could not read any objects from those files.", "error"); return; }
+
+      nodes = new Map();
+      edges = [];
+      for (const { o, type } of loaded) {
+        if (!o || !o.ObjectIdentifier) continue;
+        nodes.set(o.ObjectIdentifier, { id: o.ObjectIdentifier, type, props: o.Properties || {}, raw: o });
+      }
+      for (const { o, type } of loaded) {
+        if (!o || !o.ObjectIdentifier) continue;
+        const self = o.ObjectIdentifier;
+        for (const a of o.Aces || []) {
+          const r = ACE_RIGHT[a.RightName];
+          if (r) edges.push({ s: a.PrincipalSID, t: self, r, inherited: !!a.IsInherited });
+        }
+        for (const m of o.Members || []) edges.push({ s: m.ObjectIdentifier, t: self, r: "MemberOf", inherited: false });
+        for (const x of o.AllowedToDelegate || []) edges.push({ s: self, t: x.ObjectIdentifier, r: "AllowedToDelegate", inherited: false });
+        for (const x of o.AllowedToAct || []) edges.push({ s: self, t: x.ObjectIdentifier, r: "AllowedToAct", inherited: false });
+        for (const x of o.SPNTargets || []) edges.push({ s: self, t: x.ComputerSID, r: "WriteSPN", inherited: false });
+        for (const x of o.ChildObjects || []) edges.push({ s: self, t: x.ObjectIdentifier, r: "Contains", inherited: false });
+        for (const x of o.HasSIDHistory || []) edges.push({ s: self, t: x.ObjectIdentifier, r: "HasSIDHistory", inherited: false });
+      }
+
+      setStatus(`Loaded ${nodes.size} objects and ${edges.length} relationships.`, "ok");
+      $("toolbar").style.display = "flex";
+      $("search").value = "";
+      buildFindings();
+      render();
+    }
+
+    const name = (id) => nodes.get(id)?.props?.name || id;
+    const type = (id) => nodes.get(id)?.type || "?";
+    const p = (id) => nodes.get(id)?.props || {};
+    const outAdj = () => {
+      const m = new Map();
+      for (const e of edges) { if (!m.has(e.s)) m.set(e.s, []); m.get(e.s).push(e); }
+      return m;
+    };
+
+    function tierZeroSet() {
+      const set = new Set();
+      const ridSuffix = [RID.domainAdmins, RID.enterpriseAdmins, RID.administrators, RID.domainControllers, RID.schemaAdmins, RID.enterpriseKeyAdmins, RID.keyAdmins];
+      for (const n of nodes.values()) {
+        if (ridSuffix.some((s) => n.id.endsWith(s)) || p(n.id).highvalue) set.add(n.id);
+        if (n.type === "domain") set.add(n.id);
+      }
+      return set;
+    }
+
+    const TRANSIT = new Set([
+      "GenericAll", "GenericWrite", "WriteOwner", "WriteDacl", "Owns", "AllExtendedRights",
+      "AddKeyCredentialLink", "ForceChangePassword", "AddMember", "WriteSPN", "AddSelf",
+      "AllowedToDelegate", "AllowedToAct", "AddAllowedToAct", "MemberOf", "AdminTo",
+      "CanPSRemote", "CanRDP", "ExecuteDCOM", "Session", "HasSIDHistory", "ReadLAPSPassword",
+      "ReadGMSAPassword", "GetChanges", "GetChangesAll"
+    ]);
+
+    function bfsPaths(adj, sources, targets, limit) {
+      const results = [];
+      const tset = targets instanceof Set ? targets : new Set(targets);
+      for (const s of sources) {
+        if (tset.has(s)) continue;
+        const prev = new Map();
+        const visited = new Set([s]);
+        const queue = [s];
+        let found = null;
+        while (queue.length && !found) {
+          const cur = queue.shift();
+          for (const e of adj.get(cur) || []) {
+            if (!TRANSIT.has(e.r)) continue;
+            if (visited.has(e.t)) continue;
+            visited.add(e.t);
+            prev.set(e.t, { from: cur, r: e.r });
+            if (tset.has(e.t)) { found = e.t; break; }
+            queue.push(e.t);
+          }
+        }
+        if (found) {
+          const path = [];
+          let cur = found;
+          while (cur !== s) { const pr = prev.get(cur); path.unshift({ from: pr.from, to: cur, r: pr.r }); cur = pr.from; }
+          results.push({ source: s, target: found, path });
+          if (results.length >= limit) break;
+        }
+      }
+      return results;
+    }
+
+    function edgeRows(list) {
+      return list.map((e) => ({ src: e.s, rel: e.r, dst: e.t }));
+    }
+
+    function buildFindings() {
+      const adj = outAdj();
+      const tz = tierZeroSet();
+      const users = [...nodes.values()].filter((n) => n.type === "user");
+      const computers = [...nodes.values()].filter((n) => n.type === "computer");
+      const groups = [...nodes.values()].filter((n) => n.type === "group");
+      const domains = [...nodes.values()].filter((n) => n.type === "domain");
+      const domIds = new Set(domains.map((n) => n.id));
+
+      // Order follows the OSCP AD triage: know target -> paths -> creds -> control -> move -> dump.
+      const F = [];
+      const push = (f) => F.push(f);
+      const rel = (r, extra) => edges.filter((e) => e.r === r && (!extra || extra(e)));
+      const protectedUsers = new Set();
+      for (const g of groups) if (g.id.endsWith("-525")) for (const e of edges) if (e.r === "MemberOf" && e.t === g.id) protectedUsers.add(e.s);
+      const isProtected = (id) => p(id).sensitive || protectedUsers.has(id);
+
+      // 1. Target
+      const membersOfGroup = (gid) => edges.filter((e) => e.t === gid && e.r === "MemberOf").map((e) => ({ src: e.s, rel: "member of", dst: gid }));
+      const daGroup = groups.find((g) => g.id.endsWith(RID.domainAdmins));
+      push({ id: "da", cat: "Domain Admins members (know the target)", severity: "info", desc: "Direct members of Domain Admins (-512). Nesting matters — combine with the path lists below.", rows: daGroup ? membersOfGroup(daGroup.id) : [] });
+      const eas = groups.find((g) => g.id.endsWith(RID.enterpriseAdmins));
+      push({ id: "ea", cat: "Enterprise Admins members", severity: "info", desc: "Members of Enterprise Admins (-519) — forest-wide control.", rows: eas ? membersOfGroup(eas.id) : [] });
+
+      // 2. Paths (primary surface)
+      const lowPriv = [...nodes.values()].filter((n) => ["user", "group", "computer"].includes(n.type) && (isWellKnown(n.id) || n.id.endsWith("-513"))).map((n) => n.id);
+      push({ id: "lowpaths", cat: "Shortest paths from Domain Users / low-priv to Tier Zero", severity: "high", desc: "Shortest attack chains reachable from a default principal to Tier Zero. The exam’s #1 attack surface.", rows: bfsPaths(adj, lowPriv, tz, 20).map((r) => ({ src: r.source, rel: "→", dst: r.target, path: r.path })) });
+      push({ id: "paths", cat: "Shortest paths to Tier Zero (any principal)", severity: "med", desc: "Shortest chained paths from any principal to a Tier Zero object. Mark what you own, then re-focus here.", rows: bfsPaths(adj, [...nodes.keys()], tz, 50).map((r) => ({ src: r.source, rel: "→", dst: r.target, path: r.path })) });
+
+      // 3. DCSync
+      const holders = new Map();
+      for (const e of edges) {
+        if (domIds.has(e.t) && ["GetChanges", "GetChangesAll", "GenericAll", "AllExtendedRights", "DCSync"].includes(e.r)) {
+          if (!holders.has(e.s)) holders.set(e.s, new Set());
+          holders.get(e.s).add(e.r);
+        }
+      }
+      const dcsync = [];
+      for (const [sid, rs] of holders) {
+        if ((rs.has("GetChanges") && rs.has("GetChangesAll")) || rs.has("GenericAll") || rs.has("AllExtendedRights") || rs.has("DCSync")) {
+          dcsync.push({ src: sid, rel: "→ DCSync", dst: "", rights: [...rs] });
+        }
+      }
+      push({ id: "dcsync", cat: "Principals with DCSync rights", severity: "high", desc: "GetChanges + GetChangesAll (or GenericAll/AllExtendedRights) over the domain → lsadump::dcsync. Full hash dump, no DC code exec.", rows: dcsync.map((d) => ({ src: d.src, rel: d.rights.join("+"), dst: domains[0]?.id || "" })) });
+
+      // 4. Kerberos creds
+      const kerb = users.filter((u) => p(u.id).hasspn && p(u.id).enabled && !p(u.id).gmsa && !p(u.id).msa && !u.id.endsWith(RID.krbtgt));
+      push({ id: "kerb", cat: "Kerberoastable users", severity: "high", desc: "Enabled accounts with an SPN — request a TGS (Rubeus kerberoast) and crack with hashcat -m 13100.", rows: kerb.map((u) => ({ src: u.id, rel: "has SPN", dst: "" })) });
+      const asrep = users.filter((u) => p(u.id).dontreqpreauth && p(u.id).enabled);
+      push({ id: "asrep", cat: "AS-REP roastable users", severity: "high", desc: "Enabled accounts without pre-auth — request an AS-REP with no creds and crack with -m 18200.", rows: asrep.map((u) => ({ src: u.id, rel: "no pre-auth", dst: "" })) });
+      push({ id: "writespn", cat: "WriteSPN → targeted kerberoast", severity: "high", desc: "Can write servicePrincipalNames (or GenericWrite) over a user — set a fake SPN then kerberoast that account on demand.", rows: rel("WriteSPN").map((e) => ({ src: e.s, rel: "WriteSPN", dst: e.t })) });
+
+      // 5. Control over objects (ACL gold)
+      const aclHigh = edges.filter((e) => ["GenericAll", "WriteDacl", "Owns", "AddKeyCredentialLink", "ForceChangePassword", "AllExtendedRights", "AddMember"].includes(e.r));
+      const aclHighTZ = aclHigh.filter((e) => tz.has(e.t));
+      push({ id: "tzrights", cat: "Dangerous control over Tier Zero", severity: "high", desc: "GenericAll / WriteDacl / Owns / ForceChangePassword / AddMember / AddKeyCredentialLink over a Tier Zero object — direct escalation.", rows: aclHighTZ.map((e) => ({ src: e.s, rel: e.r, dst: e.t })) });
+      push({ id: "kcl", cat: "AddKeyCredentialLink (Shadow Credentials)", severity: "high", desc: "Can write msDS-KeyCredentialLink — mint a key and authenticate as the target via PKINIT, no password.", rows: edgeRows(rel("AddKeyCredentialLink")) });
+      push({ id: "fcp", cat: "ForceChangePassword / AllExtendedRights", severity: "high", desc: "Reset the target's password without knowing the old one (Set-DomainUserPassword), or read/hold extended rights.", rows: edgeRows(rel("ForceChangePassword").concat(rel("AllExtendedRights"))) });
+      push({ id: "wdacl", cat: "WriteDacl / Owns → grant self All", severity: "high", desc: "Modify the DACL / own the object → grant yourself GenericAll, then abuse it (Add-DomainObjectAcl -Rights All).", rows: edgeRows(rel("WriteDacl").concat(rel("Owns"))) });
+      push({ id: "addmember", cat: "AddMember / AddSelf on a group", severity: "high", desc: "Add yourself (or a controlled principal) to a group — refresh the token to inherit its privileges (4728 event).", rows: edgeRows(rel("AddMember").concat(rel("AddSelf"))) });
+      push({ id: "generic", cat: "GenericAll / GenericWrite (all objects)", severity: "med", desc: "Full or attribute write control anywhere — reset password, add member, link key credential, targeted-kerberoast, GPO/OU push.", rows: edgeRows(rel("GenericAll").concat(rel("GenericWrite"))) });
+      push({ id: "sidhist", cat: "HasSIDHistory", severity: "med", desc: "Object carries SID history — can inherit a privileged SID across a trust (SID-history injection / ExtraSids).", rows: edgeRows(rel("HasSIDHistory")) });
+
+      // 6. Kerberos delegation
+      const isDc = (id) => { const raw = nodes.get(id)?.raw || {}; return raw.IsDC === true || raw.IsDomainController === true || /domain controllers/i.test(p(id).distinguishedname || "") || p(id).domaincontrollername; };
+      const unconstrainedAll = computers.filter((c) => p(c.id).unconstraineddelegation || nodes.get(c.id)?.raw?.UnconstrainedDelegation);
+      const unconstrained = unconstrainedAll.filter((c) => !isDc(c.id));
+      push({ id: "unconstrained", cat: "Unconstrained delegation (non-DC)", severity: "high", desc: "Host trusted for unconstrained delegation — coerce a DC (printspooler) to it, capture the TGT, then DCSync.", rows: unconstrained.map((c) => ({ src: c.id, rel: "unconstrained delegation", dst: "" })) });
+      push({ id: "unconstrainedDc", cat: "Domain controllers — unconstrained delegation (expected)", severity: "info", desc: "DCs delegate unconstrained by default; listed for awareness, they are coercion targets.", rows: unconstrainedAll.filter((c) => isDc(c.id)).map((c) => ({ src: c.id, rel: "unconstrained delegation (DC)", dst: "" })) });
+      push({ id: "constrained", cat: "Constrained delegation (AllowedToDelegate)", severity: "high", desc: "msDS-AllowedToDelegateTo — S4U2self/S4U2proxy to impersonate any user to that service (sname swap → host).", rows: edgeRows(rel("AllowedToDelegate")) });
+      push({ id: "rbcd", cat: "RBCD (AllowedToAct)", severity: "high", desc: "msDS-AllowedToActOnBehalfOfOtherIdentity — add a machine account you control (Powermad) and S4U to impersonate.", rows: edgeRows(rel("AllowedToAct")) });
+
+      // 7. Lateral movement
+      for (const [r, cat] of [["AdminTo", "Local admin (AdminTo)"], ["CanPSRemote", "Can PSRemote"], ["CanRDP", "Can RDP"], ["ExecuteDCOM", "Can ExecuteDCOM"]]) {
+        push({ id: r.toLowerCase(), cat, severity: "med", desc: `Principals with ${r} to computers — lateral movement surface.`, rows: edgeRows(rel(r, (e) => type(e.t) === "computer")) });
+      }
+      let sessions = [];
+      for (const c of computers) for (const s of c.raw?.Sessions?.Results || []) if (s.UserSID) sessions.push({ s: s.UserSID, t: c.id });
+      push({ id: "sessions", cat: "Active sessions", severity: "info", desc: "Users with a session on a computer — owning the computer lets you dump/relay their creds.", rows: sessions.map((x) => ({ src: x.s, rel: "session on", dst: x.t })) });
+      for (const [r, cat] of [["ReadLAPSPassword", "Can read LAPS password"], ["ReadGMSAPassword", "Can read GMSA password"]]) {
+        push({ id: r.toLowerCase(), cat, severity: "high", desc: `${cat} — read the managed local/service password directly from LDAP.`, rows: edgeRows(rel(r)) });
+      }
+
+      // 8. ADCS
+      const esc1 = edges.filter((e) => e.r === "Enroll" && type(e.t) === "certtemplate" && (p(e.t).enrolleesuppliessubject || p(e.t).nosecurityextension));
+      push({ id: "adcs", cat: "ADCS ESC1 enrolment rights", severity: "high", desc: "Enroll on a template that lets you specify the subject / has no security extension — request a cert as any principal (certipy req).", rows: esc1.map((e) => ({ src: e.s, rel: "Enroll", dst: e.t })) });
+
+      // 9. Weak posture
+      push({ id: "nopw", cat: "Accounts with empty password", severity: "med", desc: "Enabled accounts flagged PASSWD_NOTREQD.", rows: users.filter((u) => p(u.id).enabled && p(u.id).passwordnotreqd).map((u) => ({ src: u.id, rel: "password not required", dst: "" })) });
+      push({ id: "pwd", cat: "Passwords never expire", severity: "med", desc: "Enabled accounts whose password never expires — long-lived targets.", rows: users.filter((u) => p(u.id).enabled && p(u.id).pwdneverexpires).map((u) => ({ src: u.id, rel: "pwd never expires", dst: "" })) });
+
+      findings = F.map((f) => ({ ...f, count: (f.rows || []).length }));
+    }
+
+    function pathHtml(path) {
+      const parts = [];
+      for (let i = 0; i < path.length; i++) {
+        if (i === 0) parts.push(`<span class="node">${esc(name(path[i].from))}</span>`);
+        parts.push(`<span class="arrow">${esc(path[i].r)}→</span>`);
+        parts.push(`<span class="node">${esc(name(path[i].to))}</span>`);
+      }
+      return `<span class="path">${parts.join("")}</span>`;
+    }
+
+    function esc(v) {
+      return String(v || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function render() {
+      const term = $("search").value.trim().toLowerCase();
+      const inclInh = $("inclInherited").checked;
+      const inclWK = $("inclWellKnown").checked;
+
+      const visible = findings.filter((f) => {
+        const rows = (f.rows || []).filter((r) => {
+          if (!inclWK && r.src && isWellKnown(r.src) && ["kerb", "asrep", "nopw", "pwd", "da", "ea"].includes(f.id)) return false;
+          if (!term) return true;
+          return name(r.src).toLowerCase().includes(term) || (r.dst && name(r.dst).toLowerCase().includes(term)) || f.cat.toLowerCase().includes(term);
+        });
+        return rows.length > 0;
+      });
+
+      if (!visible.length) { $("output").innerHTML = '<div class="empty-hint">No findings matched.</div>'; return; }
+
+      const counts = { high: 0, med: 0, info: 0 };
+      visible.forEach((f) => counts[f.severity]++);
+      const stats = `
+        <div class="stats">
+          <div class="stat"><div class="n">${nodes.size}</div><div class="l">objects</div></div>
+          <div class="stat"><div class="n">${edges.length}</div><div class="l">relationships</div></div>
+          <div class="stat"><div class="n">${findings.reduce((a, f) => a + (f.count || 0), 0)}</div><div class="l">total findings</div></div>
+          <div class="stat"><div class="n">${findings.filter((f) => f.severity === "high" && f.count).length}</div><div class="l">high categories</div></div>
+          <div class="stat"><div class="n">${visible.length}</div><div class="l">shown</div></div>
+        </div>`;
+
+      const body = visible.map((f) => {
+        const rows = (f.rows || []).filter((r) => {
+          if (!inclWK && r.src && isWellKnown(r.src) && ["kerb", "asrep", "nopw", "pwd", "da", "ea"].includes(f.id)) return false;
+          if (!term) return true;
+          return name(r.src).toLowerCase().includes(term) || (r.dst && name(r.dst).toLowerCase().includes(term)) || f.cat.toLowerCase().includes(term);
+        }).slice(0, 200);
+        const rowHtml = rows.map((r) => {
+          if (r.path) return `<div class="row">${pathHtml(r.path)}</div>`;
+          const src = `<span class="src">${esc(name(r.src))}</span>`;
+          const rel = `<span class="rel">${esc(r.rel)}</span>`;
+          const dst = r.dst ? `<span class="dst">${esc(name(r.dst))}</span>` : "";
+          return `<div class="row">${src} ${rel} ${dst}</div>`;
+        }).join("");
+        return `
+          <section class="finding ${f.severity}">
+            <div class="fhead">
+              <div class="fcat"><span class="sev ${f.severity}">${f.severity}</span>${esc(f.cat)}</div>
+              <div class="count">${f.count} hit${f.count === 1 ? "" : "s"}</div>
+            </div>
+            <div class="fbody">
+              <p class="desc">${esc(f.desc)}</p>
+              ${rowHtml || '<div class="row muted">none</div>'}
+              ${f.count > 200 ? '<div class="row muted">… showing first 200</div>' : ""}
+            </div>
+          </section>`;
+      }).join("");
+
+      $("output").innerHTML = stats + body;
+    }
+
+    $("drop").addEventListener("click", () => $("fileInput").click());
+    $("fileInput").addEventListener("change", (e) => handleFiles(e.target.files));
+    ["dragenter", "dragover"].forEach((ev) => $("drop").addEventListener(ev, (e) => { e.preventDefault(); $("drop").classList.add("over"); }));
+    ["dragleave", "drop"].forEach((ev) => $("drop").addEventListener(ev, (e) => { e.preventDefault(); $("drop").classList.remove("over"); }));
+    $("drop").addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files); });
+    $("search").addEventListener("input", render);
+    $("inclInherited").addEventListener("change", render);
+    $("inclWellKnown").addEventListener("change", render);
+    $("clearBtn").addEventListener("click", reset);
+  </script>
+</body>
+</html>
