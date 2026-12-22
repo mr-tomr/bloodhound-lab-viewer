@@ -29,6 +29,10 @@ Ordered by the usual AD triage: know the target → path → creds → control �
 
 Filters: free-text search, include inherited ACEs, include built-in well-known groups. Every category has a **Mute** button — the lab will always have *expected* differences (deliberately bad ACLs, Backup Admins), so mute those and keep only the genuinely abused findings: that is what makes it actionable. Clear the muted set to re-see everything.
 
+## Using it inside BloodHound CE instead
+
+Every check has a Cypher equivalent in [BLOODHOUND-QUERIES.md](BLOODHOUND-QUERIES.md) for pasting into the BloodHound CE Explore search — use those when you have a GUI/instance and want to walk the graph directly.
+
 ## Collection health warnings
 
 After loading, a thin collection is called out: no local-group/LocalAdmin data, no sessions, or no ADCS/CA objects. Those findings stay empty until you re-collect with `-c All` and the CA data — the page will not silently pretend they're clean. ADCS is gated: the ESC1 check only appears when cert-template / CA nodes were actually collected (and is labelled a coarse candidate match).
