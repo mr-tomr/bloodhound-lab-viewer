@@ -60,6 +60,10 @@
     .sev.med { background: rgba(255,180,84,.15); color: #ffd6a1; border: 1px solid rgba(255,180,84,.4); }
     .sev.info { background: rgba(139,211,255,.12); color: #bfeaff; border: 1px solid rgba(139,211,255,.35); }
     .count { color: var(--muted); font-size: 0.8rem; }
+    .cmd-actions { display: flex; align-items: center; gap: 10px; }
+    .mute-btn { font-size: 0.72rem; padding: 4px 8px; background: #1f2c46; color: var(--muted); border: 1px solid var(--border); }
+    .mute-btn.on { color: var(--text); background: #2a3a59; }
+    .muted-bar { margin-top: 16px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 0.8rem; }
     .fbody { padding: 10px 14px 14px; }
     .desc { color: var(--muted); font-size: 0.85rem; margin: 0 0 10px; line-height: 1.5; }
     .row { padding: 6px 0; border-top: 1px solid rgba(255,255,255,.05); font-size: 0.9rem; }
@@ -117,6 +121,7 @@
     let nodes = new Map();
     let edges = [];
     let findings = [];
+    let muted = new Set();
 
     const RID = {
       domainAdmins: "-512", domainUsers: "-513", domainComputers: "-515",
@@ -156,6 +161,7 @@
       nodes = new Map();
       edges = [];
       findings = [];
+      muted = new Set();
       $("toolbar").style.display = "none";
       $("output").innerHTML = '<div class="empty-hint">No data loaded yet.</div>';
       setStatus("");
@@ -358,6 +364,35 @@
       push({ id: "nopw", cat: "Accounts with empty password", severity: "med", desc: "Enabled accounts flagged PASSWD_NOTREQD.", rows: users.filter((u) => p(u.id).enabled && p(u.id).passwordnotreqd).map((u) => ({ src: u.id, rel: "password not required", dst: "" })) });
       push({ id: "pwd", cat: "Passwords never expire", severity: "med", desc: "Enabled accounts whose password never expires — long-lived targets.", rows: users.filter((u) => p(u.id).enabled && p(u.id).pwdneverexpires).map((u) => ({ src: u.id, rel: "pwd never expires", dst: "" })) });
 
+      // 10. Non-default domain policy (flat scalars vs known Windows defaults)
+      const DEFAULTS = { lockoutthreshold: 10, machineaccountquota: 10, minpwdlength: 14, pwdproperties: 1, functionallevel: "2016" };
+      const polRows = [];
+      for (const d of domains) {
+        for (const [k, def] of Object.entries(DEFAULTS)) {
+          const v = p(d.id)[k];
+          if (v === undefined || v === null) continue;
+          if (String(v) !== String(def)) polRows.push({ src: d.id, rel: `${k}: ${v === 0 ? "0 (none)" : v} vs default ${def}`, dst: "" });
+        }
+      }
+      push({ id: "policy", cat: "Domain policy differing from default", severity: "high", desc: "Flat domain-policy values that differ from Windows defaults — e.g. no lockout (sprayable), MAQ>0 (RBCD/Powermad), short min password. Confirm against intent.", rows: polRows });
+
+      // 11. Non-AdminSDHolder writes over protected objects (hand-granted, survived the reset)
+      const SDHOLDER = [RID.domainAdmins, RID.enterpriseAdmins, RID.administrators];
+      const WRITE = new Set(["GenericAll", "GenericWrite", "WriteDacl", "WriteOwner", "AddKeyCredentialLink", "ForceChangePassword", "AllExtendedRights", "AddMember"]);
+      const protectedObjs = new Set([...users, ...groups, ...computers].filter((n) => p(n.id).admincount).map((n) => n.id));
+      const nonSdh = [];
+      const directNonAdmin = [];
+      for (const e of edges) {
+        if (!WRITE.has(e.r) || !protectedObjs.has(e.t)) continue;
+        if (SDHOLDER.some((s) => (e.s || "").endsWith(s))) continue;
+        if (e.inherited) continue;
+        if (isWellKnown(e.s || "")) continue;
+        nonSdh.push({ src: e.s, rel: e.r, dst: e.t });
+        if (!tz.has(e.s) && type(e.s) !== "group") directNonAdmin.push({ src: e.s, rel: e.r, dst: e.t });
+      }
+      push({ id: "nonsdh", cat: "Writes over protected objects beyond DA/EA/Administrators", severity: "high", desc: "Non-inherited write ACEs on adminCount (AdminSDHolder-protected) objects from principals other than the 512/519/544 triple — hand-granted access that survived the reset.", rows: nonSdh });
+      push({ id: "directnonadmin", cat: "Direct grants on protected objects from non-admin principals", severity: "high", desc: "Same as above but the granting principal is not itself Tier Zero / a group — the most suspicious single objects.", rows: directNonAdmin });
+
       findings = F.map((f) => ({ ...f, count: (f.rows || []).length }));
     }
 
@@ -380,7 +415,7 @@
       const inclInh = $("inclInherited").checked;
       const inclWK = $("inclWellKnown").checked;
 
-      const visible = findings.filter((f) => {
+      const visible = findings.filter((f) => !muted.has(f.id)).filter((f) => {
         const rows = (f.rows || []).filter((r) => {
           if (!inclWK && r.src && isWellKnown(r.src) && ["kerb", "asrep", "nopw", "pwd", "da", "ea"].includes(f.id)) return false;
           if (!term) return true;
@@ -389,7 +424,7 @@
         return rows.length > 0;
       });
 
-      if (!visible.length) { $("output").innerHTML = '<div class="empty-hint">No findings matched.</div>'; return; }
+      if (!visible.length) { $("output").innerHTML = '<div class="empty-hint">' + (muted.size ? 'All matching findings are muted below.' : 'No findings matched.') + '</div>' + mutedHtml(); return; }
 
       const counts = { high: 0, med: 0, info: 0 };
       visible.forEach((f) => counts[f.severity]++);
@@ -402,8 +437,7 @@
           <div class="stat"><div class="n">${visible.length}</div><div class="l">shown</div></div>
         </div>`;
 
-      const body = visible.map((f) => {
-        const rows = (f.rows || []).filter((r) => {
+      const body = visible.map((f) => {        const rows = (f.rows || []).filter((r) => {
           if (!inclWK && r.src && isWellKnown(r.src) && ["kerb", "asrep", "nopw", "pwd", "da", "ea"].includes(f.id)) return false;
           if (!term) return true;
           return name(r.src).toLowerCase().includes(term) || (r.dst && name(r.dst).toLowerCase().includes(term)) || f.cat.toLowerCase().includes(term);
@@ -419,7 +453,10 @@
           <section class="finding ${f.severity}">
             <div class="fhead">
               <div class="fcat"><span class="sev ${f.severity}">${f.severity}</span>${esc(f.cat)}</div>
-              <div class="count">${f.count} hit${f.count === 1 ? "" : "s"}</div>
+              <div class="cmd-actions">
+                <div class="count">${f.count} hit${f.count === 1 ? "" : "s"}</div>
+                <button class="mute-btn" data-mute="${f.id}" title="Hide this category (expected)">Mute</button>
+              </div>
             </div>
             <div class="fbody">
               <p class="desc">${esc(f.desc)}</p>
@@ -429,7 +466,29 @@
           </section>`;
       }).join("");
 
-      $("output").innerHTML = stats + body;
+      $("output").innerHTML = stats + body + mutedHtml();
+
+      document.querySelectorAll("[data-mute]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          muted.add(btn.getAttribute("data-mute"));
+          render();
+        });
+      });
+      document.querySelectorAll("[data-unmute]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          muted.delete(btn.getAttribute("data-unmute"));
+          render();
+        });
+      });
+    }
+
+    function mutedHtml() {
+      if (!muted.size) return "";
+      const chips = [...muted].map((id) => {
+        const f = findings.find((x) => x.id === id);
+        return `<button class="mute-btn on" data-unmute="${esc(id)}">${esc(f ? f.cat : id)} ✕</button>`;
+      }).join(" ");
+      return `<div class="muted-bar"><span class="muted">Muted (expected):</span> ${chips}</div>`;
     }
 
     $("drop").addEventListener("click", () => $("fileInput").click());

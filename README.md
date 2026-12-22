@@ -22,12 +22,15 @@ Ordered by the usual AD triage: know the target → path → creds → control �
 - Dangerous ACLs over Tier Zero, Shadow Credentials (AddKeyCredentialLink), ForceChangePassword, WriteDacl/Owns, AddMember
 - Unconstrained / constrained (AllowedToDelegate) / RBCD (AllowedToAct) delegation
 - AdminTo, PSRemote, RDP, DCOM, LAPS/GMSA read, and active sessions
+- Domain-policy deviations from a hardened baseline (no lockout, short/ no-complexity passwords, MAQ)
+- Writes over AdminSDHolder-protected objects beyond the DA/EA/Administrators triple (hand-granted, survived the reset) and direct grants from non-admin principals
 - ESC1 enrolment rights, empty/never-expiring passwords, SID history
 
-Filters: free-text search, include inherited ACEs, include built-in well-known groups.
+Filters: free-text search, include inherited ACEs, include built-in well-known groups. Every category has a **Mute** button — the lab will always have *expected* differences (deliberately bad ACLs, Backup Admins), so mute those and keep only the genuinely abused findings: that is what makes it actionable. Clear the muted set to re-see everything.
 
 ## Limits (read this)
 
+- Policy comparison uses a small hardened-default table (lockout≥10, minlen≥14, complexity on), **not** a live baseline. Export a golden DC and diff if you need per-object precision.
 - A **triage** tool, not BloodHound. No server-side ADCS post-processing beyond raw template flags, no Azure, no path
   ranking. Tier Zero is a default well-known-group set (plus any `highvalue` flag already in the data) — retag by editing
   the data if needed.
